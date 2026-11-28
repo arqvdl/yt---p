@@ -6,12 +6,14 @@
  *     Creator Modes → press Play (Space) → open [Record] → Record Segment.
  * (b) Invent a rule with the visual builder: Open [Rule] → switch to "Visual
  *     Builder" → click "Add Rule Block" → select WHEN trigger & DO action.
- * (c) Add a coded rule: Append a module to CODED_RULE_REGISTRY in
+ * (c) Build from an idea without an API: Open [Idea], copy the prompt, ask any
+ *     model for Segment JSON, then paste and apply its response.
+ * (d) Add a coded rule: Append a module to CODED_RULE_REGISTRY in
  *     src/engine/codedRules.ts (empty commented template: `custom-template`).
- * (d) Record YouTube 16:9 vs Shorts 9:16: Switch format in TopBar (or press F)
+ * (e) Record YouTube 16:9 vs Shorts 9:16: Switch format in TopBar (or press F)
  *     or use Playlist → "Shorts Version (9:16)" → [Record] → WebM download.
- * (e) Save / Load Project: Open [Project] → Save/Load JSON (autosaves live).
- * (f) Make a Thumbnail: Open [Record] → Thumbnail Studio → Export Split PNG.
+ * (f) Save / Load Project: Open [Project] → Save/Load JSON (autosaves live).
+ * (g) Make a Thumbnail: Open [Record] → Thumbnail Studio → Export Split PNG.
  * ============================================================================
  */
 
@@ -19,6 +21,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   FolderOpen,
+  Lightbulb,
   ListVideo,
   Share2,
   Sliders,
@@ -64,6 +67,7 @@ import { AudioPanel } from './components/panels/AudioPanel';
 import { RecordPanel } from './components/panels/RecordPanel';
 import { PublishPanel } from './components/panels/PublishPanel';
 import { ProjectPanel } from './components/panels/ProjectPanel';
+import { IdeaPanel } from './components/panels/IdeaPanel';
 
 const STORAGE_KEY = 'sim-studio-unlimited-v1';
 const ONBOARDING_KEY = 'sim-studio-onboarding-dismissed';
@@ -71,6 +75,7 @@ const ONBOARDING_KEY = 'sim-studio-onboarding-dismissed';
 const TABS: { id: SidebarTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'scene', label: 'Scene', icon: Box },
   { id: 'rule', label: 'Rule', icon: Wand2 },
+  { id: 'idea', label: 'Idea', icon: Lightbulb },
   { id: 'segment', label: 'Segment', icon: Sliders },
   { id: 'playlist', label: 'Playlist', icon: ListVideo },
   { id: 'audio', label: 'Audio', icon: Volume2 },
@@ -855,6 +860,72 @@ export default function App() {
                     updateActiveSegment(() => cloned, true, true);
                   }}
                   onUpdateSegment={updateActiveSegment}
+                />
+              )}
+
+              {activeTab === 'idea' && (
+                <IdeaPanel
+                  activeSegment={activeSegment}
+                  onApplySegment={(jsonText) => {
+                    try {
+                      const parsed: unknown = JSON.parse(jsonText);
+                      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                        return 'Segment JSON must be an object.';
+                      }
+                      const candidate = parsed as Record<string, unknown>;
+                      const isObject = (value: unknown) =>
+                        !!value && typeof value === 'object' && !Array.isArray(value);
+                      const scene = isObject(candidate.scene)
+                        ? (candidate.scene as Record<string, unknown>)
+                        : null;
+                      if (
+                        typeof candidate.name !== 'string' ||
+                        (candidate.ruleMode !== 'builder' && candidate.ruleMode !== 'coded') ||
+                        !scene ||
+                        !isObject(scene.arena) ||
+                        !Array.isArray(scene.objects) ||
+                        !Array.isArray(scene.props) ||
+                        !Array.isArray(scene.walls) ||
+                        !isObject(candidate.physics) ||
+                        !isObject(candidate.visual) ||
+                        !isObject(candidate.counter) ||
+                        !Array.isArray(candidate.ruleBlocks) ||
+                        !Array.isArray(candidate.endConditions) ||
+                        !isObject(candidate.params) ||
+                        typeof candidate.estimatedDuration !== 'number'
+                      ) {
+                        return 'Segment JSON is missing required fields. Copy a complete Segment object from the prompt.';
+                      }
+                      const res = deserializeProject(
+                        JSON.stringify({
+                          ...project,
+                          segments: [candidate],
+                          activeSegmentIndex: 0,
+                        })
+                      );
+                      if (!res.ok) return res.error;
+
+                      const current =
+                        project.segments[project.activeSegmentIndex] ?? project.segments[0];
+                      if (!current) return 'There is no active segment to replace.';
+                      const generated = {
+                        ...res.project.segments[0],
+                        id: current.id,
+                        presetId: current.presetId,
+                        number: current.number,
+                      };
+                      const segments = project.segments.map((segment, index) =>
+                        index === project.activeSegmentIndex ? generated : segment
+                      );
+                      setProject({ ...project, segments });
+                      setSceneHistory(createHistory(generated));
+                      return null;
+                    } catch (error) {
+                      return `Failed to parse Segment JSON: ${
+                        error instanceof Error ? error.message : String(error)
+                      }`;
+                    }
+                  }}
                 />
               )}
 

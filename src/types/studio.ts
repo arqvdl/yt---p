@@ -429,6 +429,7 @@ export interface ProjectState {
 export type SidebarTab =
   | 'scene'
   | 'rule'
+  | 'idea'
   | 'segment'
   | 'playlist'
   | 'audio'
