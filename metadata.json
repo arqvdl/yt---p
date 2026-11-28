@@ -1,0 +1,6 @@
+{
+  "name": "Sim Studio Unlimited",
+  "description": "Production-grade 2D physics simulation video studio for YouTube 16:9 and Shorts 9:16 with visual no-code rule builder, coded rule API, synthesized audio, and direct WebM recording.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
