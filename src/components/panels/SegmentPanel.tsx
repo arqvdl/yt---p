@@ -39,6 +39,12 @@ export const SegmentPanel: React.FC<SegmentPanelProps> = ({
 }) => {
   const [newLayoutName, setNewLayoutName] = useState('');
   const codedMod = segment.ruleMode === 'coded' ? getCodedRuleById(segment.codedRuleId) : undefined;
+  const activeParamDefs =
+    segment.ruleMode === 'coded'
+      ? segment.codedRuleId === 'custom-script'
+        ? (segment.customParamDefs ?? [])
+        : (codedMod?.paramDefs ?? [])
+      : [];
   const activeLayout = layouts[activeLayoutId];
 
   const addEndCondition = () => {
@@ -137,10 +143,10 @@ export const SegmentPanel: React.FC<SegmentPanelProps> = ({
       </section>
 
       {/* Rule Parameters (Every parameter is a slider + numeric input) */}
-      {codedMod && codedMod.paramDefs.length > 0 && (
+      {activeParamDefs.length > 0 && (
         <section className="space-y-3 pt-4 border-t border-[#1E2330]">
           <h3 className="text-xs font-semibold text-white">Rule Parameters</h3>
-          {codedMod.paramDefs.map((p) => (
+          {activeParamDefs.map((p) => (
             <ParamSlider
               key={p.key}
               label={p.label}

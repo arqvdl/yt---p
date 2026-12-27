@@ -396,6 +396,10 @@ export interface Segment {
   visual: VisualStyle;
   params: Record<string, number>;
   estimatedDuration: number;
+  /** Optional user/AI-pasted JavaScript Coded Rule module (used when codedRuleId === 'custom-script') */
+  customCode?: string;
+  /** Optional custom slider definitions exposed by a pasted JS Coded Rule */
+  customParamDefs?: ParamDefinition[];
 }
 
 export interface PublishingState {
@@ -429,6 +433,7 @@ export interface ProjectState {
 export type SidebarTab =
   | 'scene'
   | 'rule'
+  | 'code'
   | 'segment'
   | 'playlist'
   | 'audio'

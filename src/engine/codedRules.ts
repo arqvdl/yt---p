@@ -86,6 +86,10 @@ export interface CodedRuleAPI {
   removeBody: (body: Matter.Body) => void;
   resizeBody: (body: Matter.Body, newRadius: number) => void;
   setBodySides: (body: Matter.Body, sides: number) => void;
+  setVelocity: (body: Matter.Body, vx: number, vy: number) => void;
+  applyForce: (body: Matter.Body, fx: number, fy: number) => void;
+  setPosition: (body: Matter.Body, x: number, y: number) => void;
+  setAngle: (body: Matter.Body, angle: number) => void;
   getMeta: (body: Matter.Body) => SimBodyMeta | undefined;
   query: (filter: { type?: string; color?: string; name?: string; zone?: string }) => Matter.Body[];
   allBalls: () => Matter.Body[];

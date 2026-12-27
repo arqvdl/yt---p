@@ -181,8 +181,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenHelp}
-          aria-label="Quick start guide"
-          title="Quick start guide (?)"
+          aria-label="Help and getting started guide"
+          title="Help & Getting Started"
           className="p-1.5 rounded-md border border-[#262C3A] bg-[#161A23] text-slate-300 hover:text-white transition-colors"
         >
           <HelpCircle className="w-3.5 h-3.5" />

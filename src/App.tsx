@@ -18,6 +18,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
+  Code2,
   FolderOpen,
   ListVideo,
   Share2,
@@ -64,6 +65,7 @@ import { AudioPanel } from './components/panels/AudioPanel';
 import { RecordPanel } from './components/panels/RecordPanel';
 import { PublishPanel } from './components/panels/PublishPanel';
 import { ProjectPanel } from './components/panels/ProjectPanel';
+import { CodePanel } from './components/panels/CodePanel';
 
 const STORAGE_KEY = 'sim-studio-unlimited-v1';
 const ONBOARDING_KEY = 'sim-studio-onboarding-dismissed';
@@ -71,6 +73,7 @@ const ONBOARDING_KEY = 'sim-studio-onboarding-dismissed';
 const TABS: { id: SidebarTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'scene', label: 'Scene', icon: Box },
   { id: 'rule', label: 'Rule', icon: Wand2 },
+  { id: 'code', label: 'AI Code', icon: Code2 },
   { id: 'segment', label: 'Segment', icon: Sliders },
   { id: 'playlist', label: 'Playlist', icon: ListVideo },
   { id: 'audio', label: 'Audio', icon: Volume2 },
@@ -152,6 +155,7 @@ export default function App() {
 
   const [autosaveStatus, setAutosaveStatus] = useState('Autosave ready');
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<SimTelemetry>({
     fps: 60,
@@ -293,6 +297,7 @@ export default function App() {
       {
         onTelemetry: (t) => setTelemetry(t),
         onSegmentFinished: () => handleSegmentFinished(),
+        onRuntimeError: (err) => setRuntimeError(err),
       }
     );
     simRef.current = sim;
@@ -813,7 +818,7 @@ export default function App() {
                     type="button"
                     onClick={() => setActiveTab(t.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`w-12 py-2 rounded-md flex flex-col items-center gap-1 transition-colors ${
+                    className={`w-12 py-1.5 rounded-md flex flex-col items-center gap-1 transition-colors ${
                       active
                         ? 'bg-[#FF2D2D] text-white'
                         : 'text-slate-400 hover:text-slate-100 hover:bg-[#171C26]'
@@ -855,6 +860,29 @@ export default function App() {
                     updateActiveSegment(() => cloned, true, true);
                   }}
                   onUpdateSegment={updateActiveSegment}
+                />
+              )}
+
+              {activeTab === 'code' && (
+                <CodePanel
+                  segment={activeSegment}
+                  runtimeError={runtimeError}
+                  onApplySegment={(nextSegment, autoPlay) => {
+                    setRuntimeError(null);
+                    updateActiveSegment(() => nextSegment, true, true);
+                    if (autoPlay) {
+                      setTimeout(() => {
+                        simRef.current?.setPlaying(true);
+                        setIsPlaying(true);
+                      }, 20);
+                    }
+                  }}
+                  onSaveAsPreset={(seg) => {
+                    setProject((prev) => ({
+                      ...prev,
+                      userPresets: [...prev.userPresets, seg],
+                    }));
+                  }}
                 />
               )}
 

@@ -24,6 +24,7 @@ import {
   type SimBodyMeta,
   type SpawnOptions,
 } from './codedRules';
+import { compileCodedRuleScript } from './codeBlueprint';
 import {
   computeLiveCounter,
   computeStageLayout,
@@ -38,6 +39,7 @@ const FIXED_DT = 1 / 60;
 export interface SimulationCallbacks {
   onTelemetry?: (t: SimTelemetry) => void;
   onSegmentFinished?: () => void;
+  onRuntimeError?: (error: string | null) => void;
 }
 
 interface PropRuntime {
@@ -320,6 +322,7 @@ export class SimulationEngine {
   public updateSegmentLive(segment: Segment, shouldReset = false): void {
     const prevRuleKey = `${this.segment.id}:${this.segment.ruleMode}:${this.segment.codedRuleId}`;
     const nextRuleKey = `${segment.id}:${segment.ruleMode}:${segment.codedRuleId}`;
+    const customCodeChanged = this.segment.customCode !== segment.customCode;
     const arenaChanged =
       JSON.stringify(this.segment.scene.arena) !== JSON.stringify(segment.scene.arena);
     const wallsChanged =
@@ -331,7 +334,7 @@ export class SimulationEngine {
     this.engine.gravity.x = this.segment.physics.gravityX;
     this.engine.gravity.y = this.segment.physics.gravityY;
 
-    if (shouldReset || prevRuleKey !== nextRuleKey) {
+    if (shouldReset || prevRuleKey !== nextRuleKey || customCodeChanged) {
       this.resetSimulation();
       return;
     }
@@ -421,12 +424,30 @@ export class SimulationEngine {
       }, obj.id);
     }
 
-    // Run Coded Rule setup if in coded mode
+    // Run Coded Rule setup if in coded mode (supports built-in REGISTRY and pasted AI custom-script)
+    this.callbacks.onRuntimeError?.(null);
     if (this.segment.ruleMode === 'coded') {
-      const mod = getCodedRuleById(this.segment.codedRuleId);
-      this.activeCodedRule = mod ?? null;
+      let mod: CodedRuleModule | null = null;
+      if (this.segment.codedRuleId === 'custom-script' && this.segment.customCode) {
+        const compiled = compileCodedRuleScript(this.segment.customCode);
+        if (compiled.ok) {
+          mod = compiled.module;
+        } else {
+          this.callbacks.onRuntimeError?.(compiled.error);
+        }
+      } else {
+        mod = getCodedRuleById(this.segment.codedRuleId) ?? null;
+      }
+      this.activeCodedRule = mod;
       if (this.activeCodedRule) {
-        this.activeCodedRule.setup(this.world, this.segment.params, this.createCodedAPI());
+        try {
+          this.activeCodedRule.setup(this.world, this.segment.params, this.createCodedAPI());
+        } catch (err) {
+          this.callbacks.onRuntimeError?.(
+            `Rule setup() error: ${err instanceof Error ? err.message : String(err)}`
+          );
+          this.activeCodedRule = null;
+        }
       }
     } else {
       this.activeCodedRule = null;
@@ -925,7 +946,14 @@ export class SimulationEngine {
         };
 
         if (this.segment.ruleMode === 'coded' && this.activeCodedRule?.onCollision) {
-          this.activeCodedRule.onCollision(codedEv, this.createCodedAPI());
+          try {
+            this.activeCodedRule.onCollision(codedEv, this.createCodedAPI());
+          } catch (err) {
+            this.isRunning = false;
+            this.callbacks.onRuntimeError?.(
+              `Rule onCollision() error: ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
         } else if (this.segment.ruleMode === 'builder') {
           this.evaluateCollisionRules(codedEv);
         }
@@ -987,7 +1015,14 @@ export class SimulationEngine {
 
     // Execute Coded Rule tick OR Visual Builder per-step rules
     if (this.segment.ruleMode === 'coded' && this.activeCodedRule?.onTick) {
-      this.activeCodedRule.onTick(this.createCodedAPI(), dt, this.segment.params);
+      try {
+        this.activeCodedRule.onTick(this.createCodedAPI(), dt, this.segment.params);
+      } catch (err) {
+        this.isRunning = false;
+        this.callbacks.onRuntimeError?.(
+          `Rule onTick() error: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     } else if (this.segment.ruleMode === 'builder') {
       this.evaluateTickRules(dt);
     }
@@ -1001,7 +1036,14 @@ export class SimulationEngine {
     const counter = this.computeCounterFromStats(stats);
     let done = false;
     if (this.segment.ruleMode === 'coded' && this.activeCodedRule?.isFinished) {
-      done = this.activeCodedRule.isFinished(this.createCodedAPI(), this.segment.params);
+      try {
+        done = Boolean(this.activeCodedRule.isFinished(this.createCodedAPI(), this.segment.params));
+      } catch (err) {
+        this.isRunning = false;
+        this.callbacks.onRuntimeError?.(
+          `Rule isFinished() error: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
     if (!done) {
       done = evaluateEndConditions(this.segment.endConditions, counter.raw, stats).finished;
@@ -1602,6 +1644,10 @@ export class SimulationEngine {
       removeBody: (body) => this.removeBodyInternal(body),
       resizeBody: (body, r) => this.resizeBodyInternal(body, r),
       setBodySides: (body, sides) => this.setBodySidesInternal(body, sides),
+      setVelocity: (body, vx, vy) => Matter.Body.setVelocity(body, { x: vx, y: vy }),
+      applyForce: (body, fx, fy) => Matter.Body.applyForce(body, body.position, { x: fx, y: fy }),
+      setPosition: (body, x, y) => Matter.Body.setPosition(body, { x, y }),
+      setAngle: (body, angle) => Matter.Body.setAngle(body, angle),
       getMeta: (body) => this.metaMap.get(body.id),
       query: (filter) =>
         this.dynamicBodies.filter((b) => {
@@ -1763,7 +1809,13 @@ export class SimulationEngine {
 
   private computeCounterFromStats(stats: LiveSimulationStats): { raw: number; formatted: string } {
     if (this.segment.ruleMode === 'coded' && this.activeCodedRule?.getCounter) {
-      const raw = this.activeCodedRule.getCounter(this.createCodedAPI());
+      let raw = this.dynamicBodies.length;
+      try {
+        const val = this.activeCodedRule.getCounter(this.createCodedAPI());
+        if (typeof val === 'number' && Number.isFinite(val)) raw = val;
+      } catch {
+        raw = this.dynamicBodies.length;
+      }
       const dec = this.segment.counter.decimals;
       const rounded = dec > 0 ? Number(raw.toFixed(dec)) : Math.round(raw);
       const formatted = `${rounded.toLocaleString('en-US', {
@@ -1917,7 +1969,14 @@ export class SimulationEngine {
     // 8. Foreground Behaviour Props & Coded Rule Custom Overlays (Blade, Press, Chomper, Target)
     this.renderPropForeground(ctx);
     if (this.customDrawFn) {
-      this.customDrawFn(ctx);
+      try {
+        this.customDrawFn(ctx);
+      } catch (err) {
+        this.customDrawFn = null;
+        this.callbacks.onRuntimeError?.(
+          `Custom draw error: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
 
     // Draft freehand wall preview in edit mode
